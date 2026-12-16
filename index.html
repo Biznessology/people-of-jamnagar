@@ -38,6 +38,31 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #intro .legal{position:absolute;top:20px;left:clamp(20px,5vw,56px);font-size:13px;color:var(--mute)}
 </style>
 <canvas id="c" aria-label="3D city of Jamnagar"></canvas>
+<style>
+#mapV{position:fixed;inset:0;z-index:9;background:#e9e4da}
+#mlmap{position:absolute;inset:0}
+.mpanel{position:absolute;left:12px;top:76px;bottom:12px;width:370px;background:var(--nv);border-top:4px solid var(--gold);display:flex;flex-direction:column;z-index:2}
+.mph{display:flex;align-items:center;gap:10px;padding:14px 14px 8px}
+.mph b{font-size:28px;margin-inline-end:auto}
+#zchips{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;flex:none}
+#zchips button{flex:none;font:800 italic 14px "Barlow Condensed";text-transform:uppercase;background:var(--nv2);padding:7px 12px;white-space:nowrap;border-left:4px solid var(--zc,var(--gold));min-height:36px}
+#zchips button[aria-pressed=true]{background:var(--cream);color:#1c1e29}
+#mlist{overflow-y:auto;flex:1;padding:0 6px 16px}
+.zdot{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid #fff}
+.ahead{display:flex;gap:12px;align-items:center;padding:8px 10px}
+.ahead h3{margin:0;font-size:28px}
+.ahead p{margin:2px 0 0;color:var(--mute);font-size:14px}
+.lnkb{color:var(--gold);text-decoration:underline;font-weight:700}
+.pmk{background:#fff;color:#1c1e29;font:700 12px Barlow;padding:3px 7px;border-radius:6px;border:2px solid;cursor:grab;white-space:nowrap}
+.pmk.warn{background:#ffe0b3}
+.mapmode #mini,.mapmode .hint,.mapmode #place,.mapmode #prompt,.mapmode #joy,.mapmode #labels{display:none!important}
+.mph .btn{white-space:nowrap}
+@media(max-width:760px){.mpanel{left:0;right:0;top:auto;bottom:0;width:auto;height:46vh}.maplibregl-ctrl-bottom-right{bottom:47vh}}
+</style>
+<section id="mapV" hidden aria-label="Map of Jamnagar"><div id="mlmap"></div>
+<aside class="mpanel"><div class="mph"><b class="d">Jamnagar</b><button class="btn dk" id="toWalk">Walk the city</button></div>
+<label class="srch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a7abbd" stroke-width="2.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></svg><input id="mq" type="search" placeholder="Search areas and people" aria-label="Search areas and people"></label>
+<div id="zchips" role="group" aria-label="Zones"></div><div id="mlist"></div></aside></section>
 <section id="intro">
 <div class="legal">Sample people are shown until real ones join</div>
 <div class="d po">People of</div>
@@ -45,7 +70,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 <div class="gu" lang="gu">કેમ છો, જામનગર</div>
 <p>The Jewel of Kathiyawad. A city full of people worth knowing.</p>
 <div id="load" class="bar d" role="progressbar" aria-label="Loading the city" aria-valuemin="0" aria-valuemax="100"><i id="loadI"></i><span>Painting the city…</span><span id="loadP">0%</span></div>
-<button id="enter" class="btn d" hidden>Enter the city ▸</button>
+<div style="display:flex;gap:12px;flex-wrap:wrap"><button id="enter" class="btn d" hidden>Walk the city ▸</button><button id="openMapB" class="btn d dk" hidden>Open the map</button></div>
 </section>
 
 <style>
@@ -232,6 +257,7 @@ form.cd input,form.cd select,form.cd textarea{font:16px Barlow;background:var(--
 <div class="r2"><label>Name<input name="name" required maxlength="40" autocomplete="name"></label><label>What you do<input name="role" required maxlength="60" placeholder="Founder · bandhani label"></label></div>
 <div><span class="d" style="font-size:15px;color:var(--mute)">I'm here as a</span><div class="seg" style="margin-top:6px"><label><input type="radio" name="tribe" value="founder" checked><span>Founder</span></label><label><input type="radio" name="tribe" value="creator"><span>Creator</span></label><label><input type="radio" name="tribe" value="friend"><span>Friend-seeker</span></label></div></div>
 <div><span class="d" style="font-size:15px;color:var(--mute)">Outfit</span><div class="seg sw" id="swatches" style="margin-top:6px"></div></div>
+<label>Your area of Jamnagar<select name="area" id="areaSel"></select></label>
 <label>Looking for<input name="looking" maxlength="60" placeholder="a co-founder, a video editor, cricket buddies…"></label>
 <label>Interests (comma separated)<input name="tags" maxlength="120" placeholder="exports, reels, birding, chai"></label>
 <label>Instagram or LinkedIn (optional)<input name="link" type="url" maxlength="200" placeholder="https://"></label>
@@ -270,6 +296,31 @@ const PLACES=[
 {k:'ranjit',n:'Ranjit Sagar Road',x:-150,z:-20,c:'#9cc9e6'},
 {k:'nehru',n:'Pandit Nehru Marg',x:60,z:-90,c:'#f6d77a'}];
 const PK=Object.fromEntries(PLACES.map(p=>[p.k,p]));
+const ZONES={
+oldcity:{n:'Old City',c:'#b5653e',p3:'darbargadh'},
+lakhota:{n:'Lakhota & Park Colony',c:'#12808a',p3:'lakhota'},
+north:{n:'Patel Colony & North',c:'#3b5bdb',p3:'patel'},
+west:{n:'West · Indira Marg & Khodiyar',c:'#e0702a',p3:'nehru'},
+south:{n:'South · Ranjit Sagar Road',c:'#2f9e44',p3:'ranjit'},
+east:{n:'East · Gulab Nagar',c:'#7b3fa0',p3:'gulab'},
+other:{n:'Not on the map yet',c:'#6b6f80',p3:'lakhota'}};
+const AREA_RAW=[
+['oldcity','Darbargadh',22.4642,70.0800],['oldcity','Chandi Bazaar'],['oldcity','Teen Batti',22.4707,70.0712,1],['oldcity','Bedi Gate',22.4694,70.0731,1],['oldcity','Khambhaliya Gate',22.4609,70.0709],['oldcity','Town Hall',22.4695,70.0705],['oldcity','Grain Market',22.4693,70.0772],['oldcity','Mandvi Chowk'],['oldcity','Kadiawad'],['oldcity','Ranjit Road',22.4646,70.0696,1],['oldcity','K.V. Road',22.4708,70.0763,1],['oldcity','Central Bank Road',22.4625,70.0765],['oldcity','Lal Bungalow'],
+['lakhota','Lakhota Lake',22.4660,70.0660],['lakhota','Park Colony',22.4681,70.0627,1],['lakhota','Oshwal Colony',22.4616,70.0654,1],['lakhota','Digvijay Plot'],['lakhota','Valkeshwari',22.4755,70.0660,1],['lakhota','Pandit Nehru Marg',22.4740,70.0640,1],['lakhota','Hirji Mistry Road',22.4624,70.0571],['lakhota','Summair Club Road',22.4693,70.0582],['lakhota','Saat Rasta',22.4706,70.0577],['lakhota','Kamdar Colony',22.4700,70.0526],['lakhota','Ranjit Nagar'],['lakhota','Hathi Colony'],['lakhota','Shree Nivas Colony'],['lakhota','MIG Colony'],['lakhota','Kailash Nagar'],['lakhota','Mayur Nagar'],['lakhota','Hudco'],['lakhota','Hanuman Tekri'],
+['north','Patel Colony',22.4860,70.0585],['north','Patel Samaj',22.4823,70.0603],['north','Momai Nagar',22.4943,70.0580],['north','Rameshwar Nagar',22.4874,70.0655,1],['north','Saru Section Road',22.4756,70.0518],['north','Panchvati'],['north','Station Road',22.4909,70.0508],['north','Ajanta Society'],['north','Navagam Ghed',22.4970,70.0674,1],['north','Bedeshwar',22.5045,70.0419],['north','Bedi Port',22.5074,70.0321],
+['west','Indira Marg',22.4643,70.0519,1],['west','Janta Fatak',22.4654,70.0470],['west','Mehul Nagar',22.4620,70.0451,1],['west','80 Feet Road'],['west','Mahavir Society',22.4628,70.0427],['west','Udyog Nagar',22.4571,70.0509],['west','Shankar Tekri'],['west','Government Colony',22.4547,70.0489,1],['west','Gokul Nagar',22.4495,70.0403],['west','Swaminarayan Nagar',22.4535,70.0285,1],['west','Khodiyar Colony'],['west','Rajnagar'],['west','Divyam Park'],['west','Aerodrome Road'],['west','Air Force Road',22.4712,70.0304],['west','Satyam Colony'],['west','Jam Khambhaliya Road'],['west','Army Cantonment'],
+['south','Ranjit Sagar Road',22.4251,70.0659,1],['south','Patel Park',22.4400,70.0687],['south','Green City'],['south','Sadhana Colony',22.4358,70.0680],
+['east','Gulab Nagar',22.4779,70.1015,1],
+['other','Patrakar Colony'],['other','Sena Nagar'],['other','Kaushal Nagar'],['other','Jalaram Nagar'],['other','Nilkanth Nagar'],['other','Raj Park'],['other','Kishan Park'],['other','Nand Dham'],['other','Neel Kamal Society']];
+const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const AREAS=AREA_RAW.map(([z,n,lat,lon,ap])=>({k:slug(n),n,z,lat:lat??null,lon:lon??null,approx:!!ap}));
+const AK=Object.fromEntries(AREAS.map(a=>[a.k,a]));
+const OLD2REAL={lakhota:'lakhota-lake',palace:'lakhota-lake',hanuman:'lakhota-lake',bhujiyo:'lakhota-lake',darbargadh:'darbargadh',khambhaliya:'khambhaliya-gate',digjam:'saru-section-road',patel:'patel-colony',bedi:'bedi-port',flamingo:'bedi-port',gulab:'gulab-nagar',indira:'indira-marg',ranjit:'ranjit-sagar-road',nehru:'pandit-nehru-marg'};
+const realArea=k=>AK[k]?k:OLD2REAL[k]||null;
+const areaName=k=>AK[k]?.n||PK[k]?.n||'Jamnagar';
+const place3D=k=>PK[k]||PK[ZONES[AK[k]?.z]?.p3]||PLACES[0];
+const areaOptions=()=>Object.entries(ZONES).map(([zk,z])=>`<optgroup label="${esc(z.n)}">${AREAS.filter(a=>a.z===zk).map(a=>`<option value="${a.k}">${esc(a.n)}</option>`).join('')}</optgroup>`).join('');
+
 const KINDS=['Founder breakfast','Creator photo walk','Chai circle','Birding trip','Cricket','Open mic','Day trip','Other'];
 const IDEAS=[['Sunset walk at Lakhota Lake','Chai circle','lakhota'],['Founders breakfast and pitch practice','Founder breakfast','digjam'],['Golden-hour photo walk at Darbargadh','Creator photo walk','darbargadh'],['Flamingo morning at the shallows','Birding trip','flamingo'],['Sunday box cricket','Cricket','patel']];
 const OUTFITS=['#c8203a','#12808a','#e0702a','#3b5bdb','#7b3fa0','#2f9e44','#f2c21b','#222831'];
@@ -519,7 +570,7 @@ player.g.position.set(0,0,46);scene.add(player.g);
 buildMapBase();
 addEventListener('resize',onResize);onResize();
 ready=true;setP(100);
-$('#load').hidden=true;$('#enter').hidden=false;$('#enter').focus();
+$('#load').hidden=true;$('#enter').hidden=false;$('#openMapB').hidden=false;$('#enter').focus();
 refresh();
 requestAnimationFrame(loop);
 }
@@ -549,7 +600,7 @@ const npcs=new Map(),pms=new Map(),pls=[];
 const labels=$('#labels');
 function personPos(p){
   if(typeof p.x==='number'&&typeof p.z==='number'&&!blocked(p.x,p.z))return[p.x,p.z];
-  const pl=PK[p.area]||PLACES[0];const h=hash(p.id);
+  const pl=place3D(p.area);const h=hash(p.id);
   for(let i=0;i<20;i++){const a=(h%360)/57.3+i*1.3,r=3+((h>>8)%5)+i*.6;const x=pl.x+Math.cos(a)*r,z=pl.z+Math.sin(a)*r;if(!blocked(x,z))return[x,z]}
   return[pl.x,pl.z];
 }
@@ -571,7 +622,7 @@ function syncWorld(){
   /* plan markers */
   const ups=upcoming();const cnt={};const ps=new Set();
   for(const p of ups){
-    ps.add(p.id);const pl=PK[p.place]||PLACES[0];const i=cnt[pl.k]=(cnt[pl.k]||0)+1;
+    ps.add(p.id);const pl=place3D(p.place);const i=cnt[pl.k]=(cnt[pl.k]||0)+1;
     let m=pms.get(p.id);
     if(!m){const g=new T.Group();const gl=new T.MeshBasicMaterial({color:'#f7b21b',transparent:true,opacity:.5});
       const ring=new T.Mesh(new T.RingGeometry(1.6,2.2,32),gl);ring.rotation.x=-Math.PI/2;ring.position.y=.06;g.add(ring);
@@ -601,7 +652,7 @@ addEventListener('keydown',e=>{
   if(!entered){if(e.key==='Enter'&&ready)enter();return}
   if(busy())return;
   const k=e.key.toLowerCase();keys[k]=true;
-  if(k==='f'){e.preventDefault();toggle('find')}else if(k==='m')openMap();else if(k==='p')toggle('plansD');else if(k==='c')openChat();else if(k==='e'||(k==='enter'&&!document.querySelector('.drawer.open')))interact();
+  if(k==='f'){e.preventDefault();toggle('find')}else if(k==='m')(mapMode?closeMap():openMap());else if(k==='p')toggle('plansD');else if(k==='c')openChat();else if(k==='e'||(k==='enter'&&!document.querySelector('.drawer.open')))interact();
   if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();
 });
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
@@ -622,6 +673,7 @@ let last=performance.now(),fr=0,near=null;
 const V=()=>new T.Vector3();let pv;
 function loop(now){
   requestAnimationFrame(loop);
+  if(mapMode){last=now;return}
   const dt=Math.min(.05,(now-last)/1000);last=now;fr++;const t=now/1000;
   pv=pv||V();
   if(entered){
@@ -678,7 +730,7 @@ function loop(now){
 function onResize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if($('#mapO').classList.contains('open'))drawBig()}
 
 function enter(){entered=true;camLerp=0;yaw=0;$('#intro').classList.add('gone');$('#hud').classList.add('on');setTimeout(()=>{if(!myP())toast(touch?'Use the stick to walk · drag to look':'WASD to walk · drag to look · E to say hi')},900)}
-$('#enter').addEventListener('click',enter);
+$('#enter').addEventListener('click',enter);$('#openMapB').addEventListener('click',()=>{enter();openMap()});
 
 /* ---------- maps ---------- */
 let base;const MS=900,w2m=v=>(v+180)/360*MS;
@@ -720,7 +772,7 @@ function drawBig(){const r=bm.getBoundingClientRect();const dpr=Math.min(2,devic
 }
 bm.addEventListener('click',e=>{const r=bm.getBoundingClientRect();const dpr=bm.width/r.width;const mxp=(e.clientX-r.left)*dpr/bmS+bmO[0],myp=(e.clientY-r.top)*dpr/bmS+bmO[1];const x=mxp/MS*360-180,z=myp/MS*360-180;if(teleport(x,z))closeAll()});
 function teleport(x,z,faceX,faceZ){for(let i=0;i<40;i++){const a=i*2.4,r=i*.8;const tx=x+Math.cos(a)*r,tz=z+Math.sin(a)*r;if(!blocked(tx,tz)){player.x=tx;player.z=tz;if(faceX!==undefined){player.face=Math.atan2(faceX-tx,faceZ-tz);yaw=player.face+Math.PI}camLerp=.6;return true}}toast("Can't stand there");return false}
-function openMap(){if(!ready)return;closeAll();$('#mapO').classList.add('open');requestAnimationFrame(drawBig)}
+
 $('#pg').innerHTML=PLACES.map(p=>`<button data-go="${p.k}"><i style="background:linear-gradient(135deg,${p.c},#1c1e29)"></i><b>${esc(p.n)}</b></button>`).join('');
 
 /* ---------- panels ---------- */
@@ -732,13 +784,13 @@ function renderFind(){
   const all=shown();$('#fSmp').hidden=!!people.length;$('#fCount').textContent=all.length+' in Jamnagar';
   $('#ftabs').innerHTML=[['all','Everyone'],...Object.entries(TR).map(([k,t])=>[k,t.l])].map(([k,l])=>`<button data-ft="${k}" aria-pressed="${fTribe===k}">${l}</button>`).join('');
   const q=$('#fq').value.toLowerCase();
-  const rows=all.filter(p=>(fTribe==='all'||p.tribe===fTribe)&&(!q||[p.name,p.role,p.looking,PK[p.area]?.n,...(p.tags||[])].join(' ').toLowerCase().includes(q))).map(p=>{const n=npcs.get(p.id);const d=p.id===meId?0:n?Math.hypot(n.x-player.x,n.z-player.z):999;return{p,d}}).sort((a,b)=>a.d-b.d);
+  const rows=all.filter(p=>(fTribe==='all'||p.tribe===fTribe)&&(!q||[p.name,p.role,p.looking,areaName(p.area),...(p.tags||[])].join(' ').toLowerCase().includes(q))).map(p=>{const n=npcs.get(p.id);const d=p.id===meId?0:n?Math.hypot(n.x-player.x,n.z-player.z):999;return{p,d}}).sort((a,b)=>a.d-b.d);
   $('#flist').innerHTML=rows.length?'<div class="sec">Near you</div>'+rows.map(({p,d})=>`<button class="it" data-person="${esc(p.id)}">${avatar(p)}<span class="m"><b>${esc(p.name)}</b><span>${esc(p.role)}</span></span><span class="ds">${p.id===meId?'You':Math.round(d)+' m'}${d<6&&p.id!==meId?'<small>right here</small>':''}</span></button>`).join(''):'<p class="smp">Nobody matches that yet.</p>';
 }
 $('#fq').addEventListener('input',renderFind);
 function renderPlans(){
   const ups=upcoming();$('#pSmp').hidden=!!plans.length;
-  $('#plist').innerHTML=(ups.length?ups.map(p=>{const d=new Date(p.when);const n=going(p);return `<button class="pcard" data-plan="${esc(p.id)}"><span class="dt"><span>${esc(d.toLocaleString('en-IN',{month:'short'}))}</span><b>${d.getDate()}</b><span>${esc(d.toLocaleString('en-IN',{weekday:'short'}))}</span></span><span><span class="k">${esc(p.kind)}</span><h3>${esc(p.title)}</h3><p>${esc(fmtT(d))} · ${esc(PK[p.place]?.n||'')} · ${n} going</p></span></button>`}).join(''):'<p class="smp">No plans yet. Start the first one.</p>')+'<div class="sec">Ideas — tap to start</div><div class="ideas">'+IDEAS.map((x,i)=>`<button data-idea="${i}">${esc(x[0])}</button>`).join('')+'</div>';
+  $('#plist').innerHTML=(ups.length?ups.map(p=>{const d=new Date(p.when);const n=going(p);return `<button class="pcard" data-plan="${esc(p.id)}"><span class="dt"><span>${esc(d.toLocaleString('en-IN',{month:'short'}))}</span><b>${d.getDate()}</b><span>${esc(d.toLocaleString('en-IN',{weekday:'short'}))}</span></span><span><span class="k">${esc(p.kind)}</span><h3>${esc(p.title)}</h3><p>${esc(fmtT(d))} · ${esc(areaName(p.place))} · ${n} going</p></span></button>`}).join(''):'<p class="smp">No plans yet. Start the first one.</p>')+'<div class="sec">Ideas — tap to start</div><div class="ideas">'+IDEAS.map((x,i)=>`<button data-idea="${i}">${esc(x[0])}</button>`).join('')+'</div>';
 }
 function openPerson(id){
   const p=shown().find(x=>x.id===id);if(!p)return;const t=TR[p.tribe]||TR.friend;const mine=waves.some(w=>w.to===p.id&&w.from===meId);const theirs=waves.some(w=>w.from===p.id&&w.to===meId);const conn=mine&&theirs;const link=safeLink(p.link);const isMe=p.id===meId;
@@ -747,14 +799,14 @@ function openPerson(id){
   ${p.looking?`<p class="lk"><b>Looking for</b><span class="lf"></span></p>`:''}
   <p style="margin:0;color:var(--mute);font-size:14px">${p.sample?'Sample profile':conn?'You are connected — chat is open':theirs?'They waved at you — wave back to start chatting':mine?'Waiting for them to wave back':'Wave to connect. Chat opens when you both wave.'}</p>
   <div class="acts">${isMe?`<button class="btn" data-edit>Edit my profile</button>`:`${conn?`<button class="btn" data-dm="${esc(p.id)}">Chat</button>`:`<button class="btn" data-wave="${esc(p.id)}">${mine?'Waved ✓':theirs?'Wave back':'Wave'}</button>`}<button class="btn dk" data-invite="${esc(p.id)}">Invite to a plan</button>${p.sample?'':`<button class="btn dk" data-block="${esc(p.id)}">Block</button><button class="btn dk" data-report="profile:${esc(p.id)}">Report</button>`}`}${link?`<a class="lnk" href="${esc(link)}" target="_blank" rel="noopener">Profile ↗</a>`:''}<button class="btn dk" data-x style="margin-inline-start:auto">Close</button></div>`;
-  $('#cardB h3').textContent=p.name;$('#cardB .r').textContent=(p.role||'')+' · '+(PK[p.area]?.n||'Jamnagar');if(p.looking)$('#cardB .lf').textContent=p.looking;
+  $('#cardB h3').textContent=p.name;$('#cardB .r').textContent=(p.role||'')+' · '+areaName(p.area);if(p.looking)$('#cardB .lf').textContent=p.looking;
   closeAll();$('#card').showModal();
 }
 function openPlanCard(id){
   const p=upcoming().find(x=>x.id===id);if(!p)return;const d=new Date(p.when);const gl=rsvps.filter(r=>r.plan===p.id);const me=gl.some(r=>r.uid===meId);const n=going(p);const full=p.cap&&n>=p.cap&&!me;const host=p.host===meId&&!p.sample;
   const pm=Object.fromEntries(shown().map(x=>[x.id,x]));
-  const msg=`${p.title}\n${fmtDay(d)}, ${fmtT(d)} · ${PK[p.place]?.n||''}, Jamnagar\n${p.desc||''}\nJoin on People of Jamnagar`;
-  $('#cardB').innerHTML=`<div><span class="badge" style="background:var(--red)">${esc(p.kind)}</span><h3 class="d" style="margin:8px 0 4px;font-size:32px"></h3><p style="margin:0;color:var(--gold);font-weight:700">${esc(fmtDay(d))}, ${esc(fmtT(d))} · ${esc(PK[p.place]?.n||'')}</p></div>
+  const msg=`${p.title}\n${fmtDay(d)}, ${fmtT(d)} · ${areaName(p.place)}, Jamnagar\n${p.desc||''}\nJoin on People of Jamnagar`;
+  $('#cardB').innerHTML=`<div><span class="badge" style="background:var(--red)">${esc(p.kind)}</span><h3 class="d" style="margin:8px 0 4px;font-size:32px"></h3><p style="margin:0;color:var(--gold);font-weight:700">${esc(fmtDay(d))}, ${esc(fmtT(d))} · ${esc(areaName(p.place))}</p></div>
   ${p.desc?`<p style="margin:0" class="ds2"></p>`:''}${p.hostName?`<p style="margin:0;color:var(--mute);font-size:14px">Hosted by <span class="hn"></span></p>`:''}
   <div class="going">${gl.slice(0,6).map(r=>`<span class="mini" style="background:hsl(${hash(r.uid)%360} 70% 72%)">${esc(pm[r.uid]?ini(pm[r.uid].name):'·')}</span>`).join('')}<span>${n} going${p.cap?' · '+Math.max(0,p.cap-n)+' spots left':''}${p.sample?' · Sample plan':''}</span></div>
   <div class="acts"><button class="btn" data-rsvp="${esc(p.id)}" ${full?'disabled':''}>${me?"You're in ✓":full?'Full':"I'm in"}</button><a class="btn wa" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn dk" data-goplan="${esc(p.id)}">Take me there</button>${host?`<button class="btn dk" data-delplan="${esc(p.id)}">Cancel plan</button>`:''}<button class="btn dk" data-x>Close</button></div>`;
@@ -769,22 +821,23 @@ $('#newPlan').addEventListener('click',()=>openPlanForm());
 /* forms */
 $('#swatches').innerHTML=OUTFITS.map((c,i)=>`<label><input type="radio" name="color" value="${c}" ${i?'':'checked'} aria-label="Outfit colour ${i+1}"><span style="background:${c}"></span></label>`).join('');
 $('#kindSel').innerHTML=KINDS.map(k=>`<option>${k}</option>`).join('');
-$('#placeSel').innerHTML=PLACES.map(p=>`<option value="${p.k}">${esc(p.n)}</option>`).join('');
+$('#placeSel').innerHTML=areaOptions();$('#areaSel').innerHTML=areaOptions();
 function nearestPlace(x,z){let b=PLACES[0],bd=1e9;for(const p of PLACES){const d=Math.hypot(p.x-x,p.z-z);if(d<bd){bd=d;b=p}}return b}
 function openProfile(){
   if(!entered&&ready)enter();
   const f=$('#fProfile'),mp=myP();f.reset();
   $('#pTitle').textContent=mp?'Your profile':'Become visible';$('#pDel').hidden=!mp;
-  $('#hereT').textContent=mp?'Move my avatar to where I am now ('+nearestPlace(player.x,player.z).n+')':'Stand here, near '+nearestPlace(player.x,player.z).n;
+  $('#hereT').textContent=mp?'Move my 3D avatar to where I am standing now':'Put my 3D avatar where I am standing now';
   f.here.checked=!mp;
   $('#pSub').textContent=mp?'Changes show up for everyone right away.':'Your avatar will stand where you are now, so people walking by can say hi.';
   if(!mp&&session){f.name.value=session.user.user_metadata?.full_name||session.user.user_metadata?.name||''}
   if(mp){f.name.value=mp.name||'';f.role.value=mp.role||'';f.tags.value=(mp.tags||[]).join(', ');f.looking.value=mp.looking||'';f.link.value=mp.link||'';for(const r of f.tribe)r.checked=r.value===mp.tribe;for(const r of f.color)r.checked=r.value===mp.color}
+  f.area.value=realArea(mp?.area)||(selArea||'lakhota-lake');
   closeAll();$('#dProfile').showModal();
 }
 function openPlanForm(idea,place){
-  const f=$('#fPlan');f.reset();f.when.value=day(3);f.place.value=place||nearestPlace(player.x,player.z).k;
-  if(idea){f.title.value=idea[0];f.kind.value=idea[1];f.place.value=idea[2]}
+  const f=$('#fPlan');f.reset();f.when.value=day(3);f.place.value=realArea(place)||selArea||'lakhota-lake';
+  if(idea){f.title.value=idea[0];f.kind.value=idea[1];f.place.value=realArea(idea[2])||'lakhota-lake'}
   closeAll();$('#dPlan').showModal();
 }
 $('#visB').addEventListener('click',()=>session?openProfile():signIn());
@@ -792,7 +845,7 @@ $('#fProfile').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;if(!session){signIn();return}
   const mp=myP();const here=f.here.checked||!mp||typeof mp.x!=='number';
   const data={name:f.name.value.trim(),role:f.role.value.trim(),tribe:f.tribe.value,color:f.color.value,tags:f.tags.value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,6),looking:f.looking.value.trim(),link:safeLink(f.link.value.trim())||null,
-    x:here?Math.round(player.x*10)/10:mp.x,z:here?Math.round(player.z*10)/10:mp.z,area:here?nearestPlace(player.x,player.z).k:mp.area,avatar_url:session.user.user_metadata?.avatar_url||null,updated_at:new Date().toISOString()};
+    x:here?Math.round(player.x*10)/10:mp.x,z:here?Math.round(player.z*10)/10:mp.z,area:f.area.value,avatar_url:session.user.user_metadata?.avatar_url||null,updated_at:new Date().toISOString()};
   try{ok(await sb.from('profiles').upsert({id:meId,...data}));$('#dProfile').close();toast(mp?'Profile updated':"You're live — say hi to someone!");await load()}catch(err){console.error(err);toast(errMsg(err))}
 });
 $('#pDel').addEventListener('click',async()=>{try{ok(await sb.from('profiles').delete().eq('id',meId));$('#dProfile').close();toast("You're invisible again");await load()}catch(e){toast(errMsg(e))}});
@@ -846,7 +899,116 @@ function refresh(){
   $('#intro .legal').textContent=session?'':'Sample people shown — sign in to see the real community';
   if($('#find').classList.contains('open'))renderFind();
   if($('#plansD').classList.contains('open'))renderPlans();
+  if(mapMode){updateMap();renderMapPanel()}
 }
+
+/* ---------- real map (OpenStreetMap) ---------- */
+let mlm=null,mapMode=false,selZone=null,selArea=null,placing=false,placeMk=[],mlReady=null;
+const zoneRoom=z=>'z-'+z;
+function loadML(){
+  if(mlReady)return mlReady;
+  mlReady=new Promise((res,rej)=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css';document.head.appendChild(l);
+    const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js';s.onload=res;s.onerror=()=>{mlReady=null;rej()};document.body.appendChild(s)});
+  return mlReady;
+}
+const placed=()=>AREAS.filter(a=>a.lat!=null);
+function areaCounts(){const c={};for(const p of shown()){const k=realArea(p.area);if(k)c[k]=(c[k]||0)+1}return c}
+function eventsAt(k){return upcoming().filter(e=>realArea(e.place)===k)}
+async function openMap(){
+  if(!ready)return;closeAll();if(!entered)enter();
+  mapMode=true;document.body.classList.add('mapmode');$('#mapV').hidden=false;renderMapPanel();
+  try{await loadML()}catch(e){toast('Could not load the map — check your connection');return}
+  if(!mlm){
+    mlm=new maplibregl.Map({container:'mlmap',style:'https://tiles.openfreemap.org/styles/liberty',center:[70.062,22.470],zoom:13.3,pitch:40,maxBounds:[[69.93,22.37],[70.20,22.57]],attributionControl:{compact:true}});
+    mlm.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-right');
+    mlm.on('load',()=>{
+      mlm.addSource('areas',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+      mlm.addSource('zones',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+      mlm.addSource('events',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+      mlm.addLayer({id:'area-halo',type:'circle',source:'areas',paint:{'circle-color':['get','color'],'circle-opacity':.22,'circle-radius':['+',14,['*',4,['min',['get','count'],8]]]}});
+      mlm.addLayer({id:'area-dot',type:'circle',source:'areas',paint:{'circle-color':['get','color'],'circle-radius':['case',['>',['get','count'],0],9,6],'circle-stroke-color':'#fff','circle-stroke-width':2}});
+      mlm.addLayer({id:'area-count',type:'symbol',source:'areas',filter:['>',['get','count'],0],layout:{'text-field':['to-string',['get','count']],'text-size':11,'text-font':['Noto Sans Bold'],'text-allow-overlap':true},paint:{'text-color':'#fff'}});
+      mlm.addLayer({id:'area-label',type:'symbol',source:'areas',minzoom:13.2,layout:{'text-field':['get','n'],'text-size':12,'text-font':['Noto Sans Bold'],'text-offset':[0,1.3],'text-anchor':'top'},paint:{'text-color':'#1c1e29','text-halo-color':'#fff','text-halo-width':1.6}});
+      mlm.addLayer({id:'zone-label',type:'symbol',source:'zones',maxzoom:13.4,layout:{'text-field':['get','n'],'text-size':15,'text-font':['Noto Sans Bold'],'text-transform':'uppercase','text-letter-spacing':.04},paint:{'text-color':['get','color'],'text-halo-color':'#fff','text-halo-width':2}});
+      mlm.addLayer({id:'ev-dot',type:'circle',source:'events',paint:{'circle-color':'#f7b21b','circle-radius':8,'circle-stroke-color':'#1c1e29','circle-stroke-width':2}});
+      mlm.addLayer({id:'ev-label',type:'symbol',source:'events',layout:{'text-field':['get','t'],'text-size':12,'text-font':['Noto Sans Bold'],'text-offset':[0,-1.4],'text-anchor':'bottom'},paint:{'text-color':'#1c1e29','text-halo-color':'#ffd35a','text-halo-width':2}});
+      for(const l of['area-dot','area-halo','ev-dot'])mlm.on('mouseenter',l,()=>mlm.getCanvas().style.cursor='pointer'),mlm.on('mouseleave',l,()=>mlm.getCanvas().style.cursor='');
+      mlm.on('click','area-dot',e=>selectArea(e.features[0].properties.k));
+      mlm.on('click','area-halo',e=>selectArea(e.features[0].properties.k));
+      mlm.on('click','ev-dot',e=>openPlanCard(e.features[0].properties.id));
+      updateMap();
+    });
+  }else{mlm.resize();updateMap()}
+}
+function closeMap(){mapMode=false;document.body.classList.remove('mapmode');$('#mapV').hidden=true;if(placing)togglePlacing()}
+function updateMap(){
+  if(!mlm||!mlm.getSource('areas'))return;
+  const cnt=areaCounts();
+  mlm.getSource('areas').setData({type:'FeatureCollection',features:placed().map(a=>({type:'Feature',geometry:{type:'Point',coordinates:[a.lon,a.lat]},properties:{k:a.k,n:a.n,color:ZONES[a.z].c,count:cnt[a.k]||0}}))});
+  mlm.getSource('zones').setData({type:'FeatureCollection',features:Object.entries(ZONES).filter(([k])=>k!=='other').map(([k,z])=>{const pts=placed().filter(a=>a.z===k);if(!pts.length)return null;return{type:'Feature',geometry:{type:'Point',coordinates:[pts.reduce((s,a)=>s+a.lon,0)/pts.length,pts.reduce((s,a)=>s+a.lat,0)/pts.length]},properties:{n:z.n.split(' · ')[0],color:z.c}}}).filter(Boolean)});
+  const seen={};
+  mlm.getSource('events').setData({type:'FeatureCollection',features:upcoming().map(e=>{const a=AK[realArea(e.place)];if(!a||a.lat==null)return null;const i=seen[a.k]=(seen[a.k]||0)+1;const d=new Date(e.when);return{type:'Feature',geometry:{type:'Point',coordinates:[a.lon+(i-1)*.0012,a.lat+.0006]},properties:{id:e.id,t:fmtDay(d)+' · '+e.title.slice(0,28)}}}).filter(Boolean)});
+}
+function fitTo(list){if(!mlm||!list.length)return;const lo=list.map(a=>a.lon),la=list.map(a=>a.lat);const pad=innerWidth>760?{left:400,top:80,right:80,bottom:60}:{left:30,right:30,top:80,bottom:innerHeight*.48};
+  if(list.length===1)mlm.flyTo({center:[lo[0],la[0]],zoom:16,pitch:55,padding:pad});else mlm.fitBounds([[Math.min(...lo),Math.min(...la)],[Math.max(...lo),Math.max(...la)]],{padding:pad,maxZoom:15.5,pitch:45})}
+function selectZone(z){selZone=z;selArea=null;renderMapPanel();if(z)fitTo(placed().filter(a=>a.z===z));else fitTo(placed())}
+function selectArea(k){const a=AK[k];if(!a)return;selArea=k;selZone=a.z;renderMapPanel();if(a.lat!=null)fitTo([a])}
+function personRow(p){return `<button class="it" data-person="${esc(p.id)}">${avatar(p)}<span class="m"><b>${esc(p.name)}</b><span>${esc(p.role||'')}</span></span></button>`}
+function eventRow(e){const d=new Date(e.when);return `<button class="pcard" data-plan="${esc(e.id)}"><span class="dt"><span>${esc(d.toLocaleString('en-IN',{month:'short'}))}</span><b>${d.getDate()}</b><span>${esc(d.toLocaleString('en-IN',{weekday:'short'}))}</span></span><span><span class="k">${esc(e.kind)}</span><h3>${esc(e.title)}</h3><p>${esc(fmtT(d))} · ${esc(areaName(realArea(e.place)||e.place))} · ${going(e)} going</p></span></button>`}
+function renderMapPanel(){
+  const cnt=areaCounts();const q=$('#mq').value.trim().toLowerCase();
+  $('#zchips').innerHTML=`<button data-zone="" aria-pressed="${!selZone}">All</button>`+Object.entries(ZONES).filter(([k])=>k!=='other').map(([k,z])=>`<button data-zone="${k}" aria-pressed="${selZone===k}" style="--zc:${z.c}">${esc(z.n.split(' · ')[0])}</button>`).join('');
+  let h='';
+  if(q){
+    const as=AREAS.filter(a=>a.n.toLowerCase().includes(q));const ps=shown().filter(p=>[p.name,p.role,p.looking,...(p.tags||[])].join(' ').toLowerCase().includes(q));
+    h+='<div class="sec">Areas</div>'+(as.length?as.map(a=>areaRow(a,cnt)).join(''):'<p class="smp">No area by that name.</p>');
+    h+='<div class="sec">People</div>'+(ps.length?ps.map(personRow).join(''):'<p class="smp">'+(session?'Nobody matches yet.':'Sign in to search real people.')+'</p>');
+  }else if(selArea){
+    const a=AK[selArea];const z=ZONES[a.z];const ps=shown().filter(p=>realArea(p.area)===selArea);const ev=eventsAt(selArea);
+    h+=`<button class="it" data-zone="${a.z}" style="min-height:40px">← ${esc(z.n)}</button><div class="ahead"><span class="zdot" style="background:${z.c}"></span><div><h3 class="d"></h3><p>${esc(z.n)}${a.lat==null?' · not on the map yet':a.approx?' · approximate spot':''}</p></div></div>
+    <div class="acts" style="padding:0 8px"><button class="btn" data-room="${zoneRoom(a.z==='other'?'lakhota':a.z)}">Chat in ${esc(z.n.split(' · ')[0])}</button><button class="btn dk" data-planat="${a.k}">Plan something here</button></div>
+    <div class="sec">People here (${ps.length})</div>${ps.length?ps.map(personRow).join(''):'<p class="smp">'+(session?'Nobody has picked this area yet.':'Sign in to see who lives and works here.')+'</p>'}
+    <div class="sec">Plans here</div>${ev.length?ev.map(eventRow).join(''):'<p class="smp">No plans here yet.</p>'}`;
+    setTimeout(()=>{const t=$('#mlist .ahead h3');if(t)t.textContent=a.n},0);
+  }else if(selZone){
+    const z=ZONES[selZone];const as=AREAS.filter(a=>a.z===selZone);const n=as.reduce((s,a)=>s+(cnt[a.k]||0),0);
+    h+=`<button class="it" data-zone="" style="min-height:40px">← All zones</button><div class="ahead"><span class="zdot" style="background:${z.c}"></span><div><h3 class="d">${esc(z.n)}</h3><p>${as.length} areas · ${n} people</p></div></div>
+    <div class="acts" style="padding:0 8px"><button class="btn" data-room="${zoneRoom(selZone)}">Open the ${esc(z.n.split(' · ')[0])} chat</button></div>
+    <div class="sec">Areas</div>${as.map(a=>areaRow(a,cnt)).join('')}`;
+  }else{
+    h+='<div class="sec">Zones</div>'+Object.entries(ZONES).map(([k,z])=>{const as=AREAS.filter(a=>a.z===k);const n=as.reduce((s,a)=>s+(cnt[a.k]||0),0);return `<button class="it" data-zone="${k}"><span class="av" style="background:${z.c}">${as.length}</span><span class="m"><b>${esc(z.n)}</b><span>${as.slice(0,4).map(a=>esc(a.n)).join(', ')}${as.length>4?'…':''}</span></span><span class="ds">${n}<small>people</small></span></button>`}).join('');
+    const ups=upcoming().slice(0,5);h+='<div class="sec">Coming up</div>'+(ups.length?ups.map(eventRow).join(''):'<p class="smp">No plans yet.</p>');
+  }
+  if(isMod)h+=`<div class="foot"><button class="btn dk" id="placeBtn">${placing?'Done placing':'Place areas on the map'}</button></div>`;
+  $('#mlist').innerHTML=h;
+  if(!session&&!q)$('#mlist').insertAdjacentHTML('afterbegin','<p class="smp" style="padding:8px">Sample people shown. <button class="lnkb" data-signin>Sign in</button> to see the real community.</p>');
+}
+function areaRow(a,cnt){const z=ZONES[a.z];return `<button class="it" data-ak="${a.k}"><span class="zdot" style="background:${z.c}"></span><span class="m"><b>${esc(a.n)}</b><span>${esc(z.n)}${a.lat==null?' · not placed':''}</span></span><span class="ds">${cnt[a.k]||0}<small>people</small></span></button>`}
+function togglePlacing(){
+  placing=!placing;for(const m of placeMk)m.remove();placeMk=[];
+  if(placing&&mlm){
+    const c=mlm.getCenter();let i=0;
+    for(const a of AREAS){
+      const el=document.createElement('div');el.className='pmk'+(a.lat==null||a.approx?' warn':'');el.textContent=a.n;el.style.borderColor=ZONES[a.z].c;
+      const ll=a.lat!=null?[a.lon,a.lat]:[c.lng-.01+(i%6)*.004,c.lat+.008-Math.floor(i++/6)*.003];
+      const m=new maplibregl.Marker({element:el,draggable:true,anchor:'bottom'}).setLngLat(ll).addTo(mlm);
+      m.on('dragend',async()=>{const p=m.getLngLat();try{const r=await sb.from('area_positions').upsert({k:a.k,lat:+p.lat.toFixed(5),lon:+p.lng.toFixed(5),updated_at:new Date().toISOString()});if(r.error)throw r.error;a.lat=+p.lat.toFixed(5);a.lon=+p.lng.toFixed(5);a.approx=false;el.classList.remove('warn');toast(a.n+' saved');updateMap()}catch(err){console.error(err);toast('Could not save — run supabase/002_areas.sql first')}});
+      placeMk.push(m);
+    }
+    toast('Drag any name to its real spot. Orange ones are approximate or missing.');
+  }
+  renderMapPanel();
+}
+$('#mq').addEventListener('input',renderMapPanel);
+$('#toWalk').addEventListener('click',closeMap);
+$('#mapV').addEventListener('click',e=>{
+  const b=e.target.closest('[data-zone],[data-ak],[data-planat],#placeBtn');if(!b)return;
+  if(b.id==='placeBtn')togglePlacing();
+  else if('zone' in b.dataset){$('#mq').value='';selectZone(b.dataset.zone||null)}
+  else if(b.dataset.ak){$('#mq').value='';selectArea(b.dataset.ak)}
+  else if(b.dataset.planat)openPlanForm(null,b.dataset.planat);
+});
+async function loadAreaPositions(){if(!sb)return;const r=await sb.from('area_positions').select('k,lat,lon');if(r.error)return;for(const p of r.data){const a=AK[p.k];if(a){a.lat=p.lat;a.lon=p.lon;a.approx=false}}}
 
 /* ---------- Supabase ---------- */
 function signIn(){if(!sb){toast('Still connecting — try again');return}sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}})}
@@ -854,6 +1016,7 @@ let loadT=null;const loadSoon=()=>{clearTimeout(loadT);loadT=setTimeout(load,400
 async function load(){
   if(!sb)return;
   try{
+    if(!load.ap){load.ap=1;await loadAreaPositions()}
     const since=new Date(Date.now()-3*3600e3).toISOString();
     const ev=ok(await sb.from('events').select('*').gte('starts_at',since).order('starts_at').limit(200));
     const ct=ok(await sb.from('event_counts').select('*'));counts=Object.fromEntries(ct.map(c=>[c.event_id,c.going]));
@@ -880,7 +1043,7 @@ async function load(){
 })();
 
 /* ---------- chat ---------- */
-const ROOMS=[['city','All of Jamnagar'],['founders','Founders'],['creators','Creators'],['friends','Friends']];
+const ROOMS=[['city','All of Jamnagar'],['founders','Founders'],['creators','Creators'],['friends','Friends'],...Object.entries(ZONES).filter(([k])=>k!=='other').map(([k,z])=>['z-'+k,z.n])];
 let chatView=null;
 async function openChat(v){
   chatView=v||null;const el=$('#chatD');if(!el.classList.contains('open')){closeAll();el.classList.add('open')}
