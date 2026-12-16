@@ -24,9 +24,17 @@ python3 -m http.server 8000
 
 Three.js r128 loads from cdnjs.
 
-## Data
+## Data and sign-in
 
-Profiles, plans, RSVPs and waves are saved through the Claude artifact storage when the page runs as a Claude artifact. Opened anywhere else (GitHub Pages, locally) it runs in **preview mode**: sample people are shown and anything you add stays in that browser tab. A real backend (e.g. Supabase or Firebase) is needed for a public, multi-user site — the `put` / `del` / `onSnapshot` calls in `index.html` are the only places to swap.
+Backend: **Supabase** (project `muclhjvaphhvdsreksct`, Mumbai). Sign-in is **Google only**.
+
+- `supabase/schema.sql` — tables, row-level security, limits and triggers. Run once in the SQL Editor.
+- `supabase/grants.sql` — table privileges for the `anon` / `authenticated` roles. Run after the schema.
+- The publishable key in `index.html` is public by design. Never commit the secret / service-role key.
+
+Guests can walk the city and see events; profiles, waves, chat and registration need sign-in.
+Private chat opens only when two people have waved at each other. Three reports hide a message or event.
+To make someone a moderator: `insert into public.moderators (user_id) select id from auth.users where email = 'them@example.com';`
 
 ## Roadmap
 

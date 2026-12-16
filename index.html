@@ -93,6 +93,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 <div class="tr">
 <button id="bFind" aria-label="Find someone (F)"><svg viewBox="0 0 24 24" fill="none" stroke="#fbf3e4" stroke-width="2.5"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></svg><span class="kb">F</span></button>
 <button id="bPlans" aria-label="Plans (P)"><svg viewBox="0 0 24 24" fill="none" stroke="#fbf3e4" stroke-width="2.5"><path d="M6 21V4M6 4h11l-2 4 2 4H6"/></svg><span class="kb">P</span></button>
+<button id="bChat" aria-label="Chat (C)"><svg viewBox="0 0 24 24" fill="none" stroke="#fbf3e4" stroke-width="2.5"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="kb">C</span></button>
 <button id="bMap" aria-label="City map (M)"><svg viewBox="0 0 24 24" fill="none" stroke="#fbf3e4" stroke-width="2.5"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span class="kb">M</span></button>
 </div>
 <canvas id="mini" width="300" height="300" aria-label="Minimap, open the city map"></canvas>
@@ -150,7 +151,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 <div class="foot"><button class="btn" id="newPlan">Start a plan</button></div>
 </aside>
 
+<aside class="drawer" id="chatD" aria-label="Chat">
+<div class="dh"><h2 class="d" id="chatT">Chat</h2><button class="x" data-close="chatD">Esc</button></div>
+<div class="list" id="chatB"></div>
+<form class="foot" id="chatF" hidden><input id="chatI" maxlength="1000" placeholder="Write a message…" aria-label="Message" autocomplete="off" style="flex:1;font:16px Barlow;background:var(--nv2);border:0;border-bottom:3px solid #3a3e52;color:var(--cream);padding:11px 12px"><button class="btn">Send</button></form>
+</aside>
 <style>
+.msgs{display:flex;flex-direction:column;gap:8px;padding:8px}
+.msg{background:var(--nv2);border-radius:12px;padding:8px 12px;max-width:88%}
+.msg.me{align-self:flex-end;background:#3a2f1a}
+.msg.hid{opacity:.5}
+.msg .mh{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.msg .mh b{color:var(--gold);font-weight:700}
+.msg .mh button{margin-inline-start:auto;font-size:12px;color:var(--mute);text-decoration:underline;min-height:28px}
+.msg p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 #mapO{position:fixed;inset:0;z-index:22;background:#0d0e14c0;display:none;padding:clamp(8px,3vw,40px)}
 #mapO.open{display:flex}
 .mbox{margin:auto;width:min(1000px,100%);max-height:100%;background:var(--nv);border-top:5px solid var(--gold);display:flex;flex-direction:column;overflow:hidden}
@@ -222,7 +236,7 @@ form.cd input,form.cd select,form.cd textarea{font:16px Barlow;background:var(--
 <label>Interests (comma separated)<input name="tags" maxlength="120" placeholder="exports, reels, birding, chai"></label>
 <label>Instagram or LinkedIn (optional)<input name="link" type="url" maxlength="200" placeholder="https://"></label>
 <label class="chk"><input type="checkbox" name="here" checked> <span id="hereT">Stand where I am now</span></label>
-<div class="fa"><button type="button" class="rm" id="pDel" hidden>Remove me</button><button type="button" class="btn dk" data-x>Cancel</button><button class="btn" type="submit">Go live</button></div>
+<div class="fa"><button type="button" class="rm" id="pDel" hidden>Remove me</button><button type="button" class="rm" id="pOut" style="margin-inline-end:0">Sign out</button><button type="button" class="btn dk" data-x>Cancel</button><button class="btn" type="submit">Go live</button></div>
 </form></dialog>
 <dialog id="dPlan"><form class="cd" id="fPlan" method="dialog">
 <h3 class="d" style="margin:0;font-size:32px">Start a plan</h3>
@@ -233,7 +247,7 @@ form.cd input,form.cd select,form.cd textarea{font:16px Barlow;background:var(--
 <div class="fa"><button type="button" class="btn dk" data-x>Cancel</button><button class="btn" type="submit">Post plan</button></div>
 </form></dialog>
 <div id="toast" role="status"></div>
-
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script>
 {
 /* ---------- data & constants ---------- */
@@ -276,14 +290,16 @@ const SPL=[
 {id:'sp2',title:'Founders breakfast: hiring in a small city',kind:'Founder breakfast',when:day(5),place:'digjam',desc:'Six founders, one table, honest notes on finding talent locally.',hostName:'Harsh Joshi',cap:8,sample:1},
 {id:'sp3',title:'Flamingo morning',kind:'Birding trip',when:day(9),place:'flamingo',desc:'Meet 6:30 am at the shallows. Binoculars shared.',hostName:'Aaliya Shaikh',cap:12,sample:1}];
 
-let db=null,meId=null,live=false,people=[],plans=[],rsvps=[],waves=[];
-const local={people:[],plans:[],rsvps:[],waves:[]};
+const SB_URL='https://muclhjvaphhvdsreksct.supabase.co',SB_KEY='sb_publishable_wa3fZToBeG88FMU90bKkdg_jDnLZT27';
+let sb=null,session=null,meId=null,live=false,people=[],plans=[],rsvps=[],waves=[],blocks=[],counts={},isMod=false;
 const hash=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
 const ini=n=>String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
 const safeLink=u=>/^https:\/\//i.test(u||'')?u:'';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2600)};
-const shown=()=>people.length?people:SP.map(p=>({...p,sample:1}));
+const shown=()=>session?people.filter(p=>!blocks.includes(p.id)):SP.map(p=>({...p,sample:1}));
+const going=p=>p.sample?3:(counts[p.id]??rsvps.filter(r=>r.plan===p.id).length);
+const connected=id=>waves.some(w=>w.from===meId&&w.to===id)&&waves.some(w=>w.from===id&&w.to===meId);
 const myP=()=>people.find(p=>p.id===meId);
 const upcoming=()=>{const now=Date.now()-3*3600e3;return (plans.length?plans:SPL).filter(p=>new Date(p.when).getTime()>=now).sort((a,b)=>new Date(a.when)-new Date(b.when))};
 const fmtDay=d=>d.toLocaleString('en-IN',{weekday:'short',day:'numeric',month:'short'});
@@ -291,9 +307,8 @@ const fmtT=d=>d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
 const touch=matchMedia('(pointer:coarse)').matches;
 if(touch)document.body.classList.add('touch');
 
-async function put(path,data){if(live)return db.doc(path).set(data);const[c,id]=path.split('/');const a=local[c];const i=a.findIndex(x=>x.id===id);const r={id,...data};i>=0?a[i]=r:a.push(r);syncLocal()}
-async function del(path){if(live)return db.doc(path).delete();const[c,id]=path.split('/');local[c]=local[c].filter(x=>x.id!==id);syncLocal()}
-function syncLocal(){people=local.people;plans=local.plans;rsvps=local.rsvps;waves=local.waves;refresh()}
+const ok=r=>{if(r.error)throw r.error;return r.data};
+const errMsg=e=>(e&&e.message&&/full|Slow down|up to 3/.test(e.message))?e.message:'Something went wrong — try again';
 
 /* ---------- loading ---------- */
 const setP=p=>{$('#loadI').style.width=p+'%';$('#loadP').textContent=Math.round(p)+'%';$('#load').setAttribute('aria-valuenow',Math.round(p))};
@@ -566,7 +581,7 @@ function syncWorld(){
       scene.add(g);m={g,ring,fl,lb:mkLabel('pn')};pms.set(p.id,m)}
     let x=pl.x+(i-1)*4.5,z=pl.z-3;if(blocked(x,z)){x=pl.x+(i-1)*2;z=pl.z}
     m.x=x;m.z=z;m.p=p;m.g.position.set(x,groundY(x,z),z);
-    const d=new Date(p.when);const n=rsvps.filter(r=>r.plan===p.id).length+(p.sample?3:0);
+    const d=new Date(p.when);const n=going(p);
     m.lb.innerHTML='<div class="nm"></div><div class="rl"></div>';m.lb.querySelector('.nm').textContent='Plan · '+fmtDay(d)+' '+fmtT(d);m.lb.querySelector('.rl').textContent=p.title+' · '+n+' going';
   }
   for(const[id,m]of pms)if(!ps.has(id)){scene.remove(m.g);m.lb.remove();pms.delete(id)}
@@ -586,7 +601,7 @@ addEventListener('keydown',e=>{
   if(!entered){if(e.key==='Enter'&&ready)enter();return}
   if(busy())return;
   const k=e.key.toLowerCase();keys[k]=true;
-  if(k==='f'){e.preventDefault();toggle('find')}else if(k==='m')openMap();else if(k==='p')toggle('plansD');else if(k==='e'||(k==='enter'&&!document.querySelector('.drawer.open')))interact();
+  if(k==='f'){e.preventDefault();toggle('find')}else if(k==='m')openMap();else if(k==='p')toggle('plansD');else if(k==='c')openChat();else if(k==='e'||(k==='enter'&&!document.querySelector('.drawer.open')))interact();
   if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();
 });
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
@@ -723,25 +738,25 @@ function renderFind(){
 $('#fq').addEventListener('input',renderFind);
 function renderPlans(){
   const ups=upcoming();$('#pSmp').hidden=!!plans.length;
-  $('#plist').innerHTML=(ups.length?ups.map(p=>{const d=new Date(p.when);const n=rsvps.filter(r=>r.plan===p.id).length+(p.sample?3:0);return `<button class="pcard" data-plan="${esc(p.id)}"><span class="dt"><span>${esc(d.toLocaleString('en-IN',{month:'short'}))}</span><b>${d.getDate()}</b><span>${esc(d.toLocaleString('en-IN',{weekday:'short'}))}</span></span><span><span class="k">${esc(p.kind)}</span><h3>${esc(p.title)}</h3><p>${esc(fmtT(d))} · ${esc(PK[p.place]?.n||'')} · ${n} going</p></span></button>`}).join(''):'<p class="smp">No plans yet. Start the first one.</p>')+'<div class="sec">Ideas — tap to start</div><div class="ideas">'+IDEAS.map((x,i)=>`<button data-idea="${i}">${esc(x[0])}</button>`).join('')+'</div>';
+  $('#plist').innerHTML=(ups.length?ups.map(p=>{const d=new Date(p.when);const n=going(p);return `<button class="pcard" data-plan="${esc(p.id)}"><span class="dt"><span>${esc(d.toLocaleString('en-IN',{month:'short'}))}</span><b>${d.getDate()}</b><span>${esc(d.toLocaleString('en-IN',{weekday:'short'}))}</span></span><span><span class="k">${esc(p.kind)}</span><h3>${esc(p.title)}</h3><p>${esc(fmtT(d))} · ${esc(PK[p.place]?.n||'')} · ${n} going</p></span></button>`}).join(''):'<p class="smp">No plans yet. Start the first one.</p>')+'<div class="sec">Ideas — tap to start</div><div class="ideas">'+IDEAS.map((x,i)=>`<button data-idea="${i}">${esc(x[0])}</button>`).join('')+'</div>';
 }
 function openPerson(id){
-  const p=shown().find(x=>x.id===id);if(!p)return;const t=TR[p.tribe]||TR.friend;const wc=waves.filter(w=>w.to===p.id).length;const mine=waves.some(w=>w.to===p.id&&w.from===meId);const link=safeLink(p.link);const isMe=p.id===meId;
+  const p=shown().find(x=>x.id===id);if(!p)return;const t=TR[p.tribe]||TR.friend;const mine=waves.some(w=>w.to===p.id&&w.from===meId);const theirs=waves.some(w=>w.from===p.id&&w.to===meId);const conn=mine&&theirs;const link=safeLink(p.link);const isMe=p.id===meId;
   $('#cardB').innerHTML=`<div class="ch">${avatar(p,64)}<div><span class="badge" style="background:${t.c}">${t.one}</span><h3 class="d"></h3><p class="r"></p></div></div>
   ${(p.tags||[]).length?`<div class="tags">${p.tags.map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>`:''}
   ${p.looking?`<p class="lk"><b>Looking for</b><span class="lf"></span></p>`:''}
-  <p style="margin:0;color:var(--mute);font-size:14px">${wc} wave${wc===1?'':'s'}${p.sample?' · Sample profile':''}</p>
-  <div class="acts">${isMe?`<button class="btn" data-edit>Edit my profile</button>`:`<button class="btn" data-wave="${esc(p.id)}">${mine?'Waved ✓':'Wave'}</button><button class="btn dk" data-invite="${esc(p.id)}">Invite to a plan</button>`}${link?`<a class="lnk" href="${esc(link)}" target="_blank" rel="noopener">Profile ↗</a>`:''}<button class="btn dk" data-x style="margin-inline-start:auto">Close</button></div>`;
+  <p style="margin:0;color:var(--mute);font-size:14px">${p.sample?'Sample profile':conn?'You are connected — chat is open':theirs?'They waved at you — wave back to start chatting':mine?'Waiting for them to wave back':'Wave to connect. Chat opens when you both wave.'}</p>
+  <div class="acts">${isMe?`<button class="btn" data-edit>Edit my profile</button>`:`${conn?`<button class="btn" data-dm="${esc(p.id)}">Chat</button>`:`<button class="btn" data-wave="${esc(p.id)}">${mine?'Waved ✓':theirs?'Wave back':'Wave'}</button>`}<button class="btn dk" data-invite="${esc(p.id)}">Invite to a plan</button>${p.sample?'':`<button class="btn dk" data-block="${esc(p.id)}">Block</button><button class="btn dk" data-report="profile:${esc(p.id)}">Report</button>`}`}${link?`<a class="lnk" href="${esc(link)}" target="_blank" rel="noopener">Profile ↗</a>`:''}<button class="btn dk" data-x style="margin-inline-start:auto">Close</button></div>`;
   $('#cardB h3').textContent=p.name;$('#cardB .r').textContent=(p.role||'')+' · '+(PK[p.area]?.n||'Jamnagar');if(p.looking)$('#cardB .lf').textContent=p.looking;
   closeAll();$('#card').showModal();
 }
 function openPlanCard(id){
-  const p=upcoming().find(x=>x.id===id);if(!p)return;const d=new Date(p.when);const going=rsvps.filter(r=>r.plan===p.id);const me=going.some(r=>r.uid===meId);const n=going.length+(p.sample?3:0);const full=p.cap&&n>=p.cap&&!me;const host=p.host===meId&&!p.sample;
+  const p=upcoming().find(x=>x.id===id);if(!p)return;const d=new Date(p.when);const gl=rsvps.filter(r=>r.plan===p.id);const me=gl.some(r=>r.uid===meId);const n=going(p);const full=p.cap&&n>=p.cap&&!me;const host=p.host===meId&&!p.sample;
   const pm=Object.fromEntries(shown().map(x=>[x.id,x]));
   const msg=`${p.title}\n${fmtDay(d)}, ${fmtT(d)} · ${PK[p.place]?.n||''}, Jamnagar\n${p.desc||''}\nJoin on People of Jamnagar`;
   $('#cardB').innerHTML=`<div><span class="badge" style="background:var(--red)">${esc(p.kind)}</span><h3 class="d" style="margin:8px 0 4px;font-size:32px"></h3><p style="margin:0;color:var(--gold);font-weight:700">${esc(fmtDay(d))}, ${esc(fmtT(d))} · ${esc(PK[p.place]?.n||'')}</p></div>
   ${p.desc?`<p style="margin:0" class="ds2"></p>`:''}${p.hostName?`<p style="margin:0;color:var(--mute);font-size:14px">Hosted by <span class="hn"></span></p>`:''}
-  <div class="going">${going.slice(0,6).map(r=>`<span class="mini" style="background:hsl(${hash(r.uid)%360} 70% 72%)">${esc(pm[r.uid]?ini(pm[r.uid].name):'·')}</span>`).join('')}<span>${n} going${p.cap?' · '+Math.max(0,p.cap-n)+' spots left':''}${p.sample?' · Sample plan':''}</span></div>
+  <div class="going">${gl.slice(0,6).map(r=>`<span class="mini" style="background:hsl(${hash(r.uid)%360} 70% 72%)">${esc(pm[r.uid]?ini(pm[r.uid].name):'·')}</span>`).join('')}<span>${n} going${p.cap?' · '+Math.max(0,p.cap-n)+' spots left':''}${p.sample?' · Sample plan':''}</span></div>
   <div class="acts"><button class="btn" data-rsvp="${esc(p.id)}" ${full?'disabled':''}>${me?"You're in ✓":full?'Full':"I'm in"}</button><a class="btn wa" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn dk" data-goplan="${esc(p.id)}">Take me there</button>${host?`<button class="btn dk" data-delplan="${esc(p.id)}">Cancel plan</button>`:''}<button class="btn dk" data-x>Close</button></div>`;
   $('#cardB h3').textContent=p.title;if(p.desc)$('#cardB .ds2').textContent=p.desc;if(p.hostName)$('#cardB .hn').textContent=p.hostName;
   closeAll();$('#card').showModal();
@@ -763,6 +778,7 @@ function openProfile(){
   $('#hereT').textContent=mp?'Move my avatar to where I am now ('+nearestPlace(player.x,player.z).n+')':'Stand here, near '+nearestPlace(player.x,player.z).n;
   f.here.checked=!mp;
   $('#pSub').textContent=mp?'Changes show up for everyone right away.':'Your avatar will stand where you are now, so people walking by can say hi.';
+  if(!mp&&session){f.name.value=session.user.user_metadata?.full_name||session.user.user_metadata?.name||''}
   if(mp){f.name.value=mp.name||'';f.role.value=mp.role||'';f.tags.value=(mp.tags||[]).join(', ');f.looking.value=mp.looking||'';f.link.value=mp.link||'';for(const r of f.tribe)r.checked=r.value===mp.tribe;for(const r of f.color)r.checked=r.value===mp.color}
   closeAll();$('#dProfile').showModal();
 }
@@ -771,23 +787,24 @@ function openPlanForm(idea,place){
   if(idea){f.title.value=idea[0];f.kind.value=idea[1];f.place.value=idea[2]}
   closeAll();$('#dPlan').showModal();
 }
-$('#visB').addEventListener('click',openProfile);
+$('#visB').addEventListener('click',()=>session?openProfile():signIn());
 $('#fProfile').addEventListener('submit',async e=>{
-  e.preventDefault();const f=e.target;if(!meId){toast('Still connecting — try again');return}
+  e.preventDefault();const f=e.target;if(!session){signIn();return}
   const mp=myP();const here=f.here.checked||!mp||typeof mp.x!=='number';
-  const data={name:f.name.value.trim(),role:f.role.value.trim(),tribe:f.tribe.value,color:f.color.value,tags:f.tags.value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,6),looking:f.looking.value.trim(),link:safeLink(f.link.value.trim()),
-    x:here?Math.round(player.x*10)/10:mp.x,z:here?Math.round(player.z*10)/10:mp.z,area:here?nearestPlace(player.x,player.z).k:mp.area,ts:mp?.ts||Date.now()};
-  try{await put('people/'+meId,data);$('#dProfile').close();toast(mp?'Profile updated':"You're live — say hi to someone!")}catch(err){toast("Couldn't save — you may have view-only access")}
+  const data={name:f.name.value.trim(),role:f.role.value.trim(),tribe:f.tribe.value,color:f.color.value,tags:f.tags.value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,6),looking:f.looking.value.trim(),link:safeLink(f.link.value.trim())||null,
+    x:here?Math.round(player.x*10)/10:mp.x,z:here?Math.round(player.z*10)/10:mp.z,area:here?nearestPlace(player.x,player.z).k:mp.area,avatar_url:session.user.user_metadata?.avatar_url||null,updated_at:new Date().toISOString()};
+  try{ok(await sb.from('profiles').upsert({id:meId,...data}));$('#dProfile').close();toast(mp?'Profile updated':"You're live — say hi to someone!");await load()}catch(err){console.error(err);toast(errMsg(err))}
 });
-$('#pDel').addEventListener('click',async()=>{try{await del('people/'+meId);$('#dProfile').close();toast("You're invisible again")}catch(e){toast("Couldn't remove")}});
+$('#pDel').addEventListener('click',async()=>{try{ok(await sb.from('profiles').delete().eq('id',meId));$('#dProfile').close();toast("You're invisible again");await load()}catch(e){toast(errMsg(e))}});
+$('#pOut').addEventListener('click',async()=>{await sb.auth.signOut();$('#dProfile').close();toast('Signed out')});
 $('#fPlan').addEventListener('submit',async e=>{
-  e.preventDefault();const f=e.target;if(!meId){toast('Still connecting — try again');return}
-  const id=uid();const data={title:f.title.value.trim(),kind:f.kind.value,when:f.when.value,place:f.place.value,desc:f.desc.value.trim(),cap:+f.cap.value||0,host:meId,hostName:myP()?.name||'',ts:Date.now()};
-  try{await put('plans/'+id,data);await put('rsvps/'+id+'__'+meId,{plan:id,uid:meId,ts:Date.now()});$('#dPlan').close();toast('Plan posted — it glows on the map');const pl=PK[data.place];teleport(pl.x,pl.z+6,pl.x,pl.z)}catch(err){toast("Couldn't post — you may have view-only access")}
+  e.preventDefault();const f=e.target;if(!session){signIn();return}if(!myP()){toast('Become visible first so people know who is hosting');openProfile();return}
+  const data={title:f.title.value.trim(),kind:f.kind.value,starts_at:new Date(f.when.value).toISOString(),place:f.place.value,description:f.desc.value.trim()||null,cap:+f.cap.value||null};
+  try{const ev=ok(await sb.from('events').insert(data).select().single());ok(await sb.from('registrations').insert({event_id:ev.id}));$('#dPlan').close();toast('Plan posted — it glows on the map');await load();const pl=PK[data.place];teleport(pl.x,pl.z+6,pl.x,pl.z)}catch(err){console.error(err);toast(errMsg(err))}
 });
 
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('[data-close],[data-x],[data-ft],[data-person],[data-plan],[data-idea],[data-go],[data-wave],[data-invite],[data-rsvp],[data-goplan],[data-delplan],[data-edit]');if(!b)return;const d=b.dataset;
+  const b=e.target.closest('[data-close],[data-x],[data-ft],[data-person],[data-plan],[data-idea],[data-go],[data-wave],[data-invite],[data-rsvp],[data-goplan],[data-delplan],[data-edit],[data-dm],[data-room],[data-block],[data-report],[data-hide],[data-back],[data-signin]');if(!b)return;const d=b.dataset;
   if(d.close){$('#'+d.close).classList.remove('open')}
   else if('x' in d){b.closest('dialog').close()}
   else if(d.ft){fTribe=d.ft;renderFind()}
@@ -800,42 +817,106 @@ document.addEventListener('click',async e=>{
   else if(d.invite){const p=shown().find(x=>x.id===d.invite);openPlanForm(null,p?.area)}
   else if(d.wave){
     const p=shown().find(x=>x.id===d.wave);if(p?.sample){toast("That's a sample — real people show up once they join");return}
-    if(!myP()){toast('Become visible first so they know who waved');openProfile();return}
-    const path='waves/'+d.wave+'__'+meId;const has=waves.some(w=>w.to===d.wave&&w.from===meId);
-    try{has?await del(path):await put(path,{to:d.wave,from:meId,ts:Date.now()});b.textContent=has?'Wave':'Waved ✓';if(!has)toast('Wave sent to '+p.name.split(' ')[0])}catch(err){toast("Couldn't wave — view-only access")}
+    if(!session){signIn();return}if(!myP()){toast('Become visible first so they know who waved');openProfile();return}
+    const has=waves.some(w=>w.to===d.wave&&w.from===meId);
+    try{ok(has?await sb.from('waves').delete().eq('from_id',meId).eq('to_id',d.wave):await sb.from('waves').insert({to_id:d.wave}));if(!has)toast('Wave sent to '+p.name.split(' ')[0]);await load();openPerson(d.wave)}catch(err){toast(errMsg(err))}
   }
   else if(d.rsvp){
-    const p=upcoming().find(x=>x.id===d.rsvp);if(p?.sample){toast('Sample plan — start a real one');return}if(!meId)return;
-    const path='rsvps/'+d.rsvp+'__'+meId;const has=rsvps.some(r=>r.plan===d.rsvp&&r.uid===meId);
-    try{has?await del(path):await put(path,{plan:d.rsvp,uid:meId,ts:Date.now()});toast(has?'RSVP removed':"You're in! See you there");openPlanCard(d.rsvp)}catch(err){toast("Couldn't RSVP — view-only access")}
+    const p=upcoming().find(x=>x.id===d.rsvp);if(p?.sample){toast('Sample plan — start a real one');return}if(!session){signIn();return}
+    const has=rsvps.some(r=>r.plan===d.rsvp&&r.uid===meId);
+    try{ok(has?await sb.from('registrations').delete().eq('event_id',d.rsvp).eq('user_id',meId):await sb.from('registrations').insert({event_id:d.rsvp}));toast(has?'Registration cancelled':"You're registered! See you there");await load();openPlanCard(d.rsvp)}catch(err){toast(errMsg(err))}
   }
-  else if(d.delplan){try{await del('plans/'+d.delplan);for(const r of rsvps.filter(r=>r.plan===d.delplan&&r.uid===meId))await del('rsvps/'+r.plan+'__'+r.uid);closeAll();toast('Plan cancelled')}catch(err){toast("Couldn't cancel")}}
+  else if(d.delplan){try{ok(await sb.from('events').delete().eq('id',d.delplan));closeAll();toast('Plan cancelled');await load()}catch(err){toast(errMsg(err))}}
+  else if('signin' in d){signIn()}
+  else if(d.dm){openChat({dm:d.dm})}
+  else if(d.room){openChat({room:d.room})}
+  else if('back' in d){openChat()}
+  else if(d.block){const p=shown().find(x=>x.id===d.block);try{ok(await sb.from('blocks').insert({blocked:d.block}));await sb.from('waves').delete().eq('from_id',meId).eq('to_id',d.block);closeAll();toast((p?.name||'They')+' is blocked — you won\'t see each other');await load()}catch(err){toast(errMsg(err))}}
+  else if(d.report){if(!session){signIn();return}const[t,...rest]=d.report.split(':');try{const r=await sb.from('reports').insert({target_type:t,target_id:rest.join(':'),reason:'Reported from the site'});if(r.error&&r.error.code!=='23505')throw r.error;toast('Reported — a moderator will check it. Thank you.')}catch(err){toast(errMsg(err))}}
+  else if(d.hide){try{ok(await sb.from('messages').update({hidden:true}).eq('id',d.hide));toast('Message hidden');openChat(chatView)}catch(err){toast(errMsg(err))}}
 });
 
 /* ---------- state → UI ---------- */
 function refresh(){
   syncWorld();
-  const mp=myP();const mine=waves.filter(w=>w.to===meId).length;
-  $('#visT').textContent=mp?"You're live":"You're invisible";
-  $('#visS').textContent=mp?(mine?`${mine} wave${mine===1?'':'s'} for you`:'People walking by can see you.'):'Nobody in the city can see you yet.';
-  $('#visB').textContent=mp?'Edit':'Become visible';
+  const mp=myP();const mine=waves.filter(w=>w.to===meId&&!waves.some(x=>x.from===meId&&x.to===w.from)).length;
+  $('#visT').textContent=!session?"You're a guest":mp?"You're live":"You're invisible";
+  $('#visS').textContent=!session?'Sign in to meet the real people of Jamnagar.':mp?(mine?`${mine} new wave${mine===1?'':'s'} for you`:'People walking by can see you.'):'Nobody in the city can see you yet.';
+  $('#visB').textContent=!session?'Sign in with Google':mp?'Edit':'Become visible';
+  $('#intro .legal').textContent=session?'':'Sample people shown — sign in to see the real community';
   if($('#find').classList.contains('open'))renderFind();
   if($('#plansD').classList.contains('open'))renderPlans();
 }
 
-/* ---------- connect ---------- */
-(async()=>{
-  const fallback=()=>{if(live)return;meId=meId||('local-'+uid());refresh()};
-  const timer=setTimeout(fallback,10000);
+/* ---------- Supabase ---------- */
+function signIn(){if(!sb){toast('Still connecting — try again');return}sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}})}
+let loadT=null;const loadSoon=()=>{clearTimeout(loadT);loadT=setTimeout(load,400)};
+async function load(){
+  if(!sb)return;
   try{
-    const[d,u]=await Promise.all([window.claude?.use?.('db'),window.claude?.use?.('user')]);
-    if(!d||!u){clearTimeout(timer);fallback();return}
-    const id=await u.id();if(!id){clearTimeout(timer);fallback();return}
-    db=d;meId=id;live=true;
-    const sub=(c,set)=>db.collection(c).onSnapshot(s=>{clearTimeout(timer);set(s.docs.map(x=>({id:x.id,...x.data()})));refresh()},()=>toast('Live data unavailable right now'));
-    sub('people',v=>people=v);sub('plans',v=>plans=v);sub('rsvps',v=>rsvps=v);sub('waves',v=>waves=v);
-  }catch(e){clearTimeout(timer);fallback()}
+    const since=new Date(Date.now()-3*3600e3).toISOString();
+    const ev=ok(await sb.from('events').select('*').gte('starts_at',since).order('starts_at').limit(200));
+    const ct=ok(await sb.from('event_counts').select('*'));counts=Object.fromEntries(ct.map(c=>[c.event_id,c.going]));
+    if(session){
+      const[pr,rg,wv,bl,md]=await Promise.all([sb.from('profiles').select('*').limit(2000),sb.from('registrations').select('event_id,user_id'),sb.from('waves').select('from_id,to_id'),sb.from('blocks').select('blocked'),sb.from('moderators').select('user_id').eq('user_id',meId)]);
+      people=ok(pr);rsvps=ok(rg).map(r=>({plan:r.event_id,uid:r.user_id}));waves=ok(wv).map(w=>({from:w.from_id,to:w.to_id}));blocks=ok(bl).map(b=>b.blocked);isMod=ok(md).length>0;
+    }else{people=[];rsvps=[];waves=[];blocks=[];isMod=false}
+    const pm=Object.fromEntries(people.map(p=>[p.id,p]));
+    plans=ev.filter(e=>!blocks.includes(e.host)).map(e=>({id:e.id,title:e.title,kind:e.kind,when:e.starts_at,place:e.place,desc:e.description,cap:e.cap,host:e.host,hostName:pm[e.host]?.name||''}));
+    live=true;refresh();
+  }catch(err){console.error(err);toast('Could not load the community — try refreshing')}
+}
+(async()=>{
+  if(!window.supabase){toast('Could not reach the server — check your connection');meId='guest';refresh();return}
+  sb=supabase.createClient(SB_URL,SB_KEY);
+  const{data}=await sb.auth.getSession();session=data.session;meId=session?.user.id||'guest';
+  sb.auth.onAuthStateChange((ev,s2)=>{const was=session?.user.id;session=s2;meId=s2?.user.id||'guest';if(was!==s2?.user.id){load();if(s2&&ev==='SIGNED_IN')setTimeout(()=>{if(!myP())toast('Signed in — tap Become visible to join the city')},1500)}});
+  if(location.hash.includes('access_token')||location.search.includes('code='))history.replaceState(null,'',location.pathname);
+  await load();
+  sb.channel('city').on('postgres_changes',{event:'*',schema:'public',table:'events'},loadSoon).on('postgres_changes',{event:'*',schema:'public',table:'registrations'},loadSoon).on('postgres_changes',{event:'*',schema:'public',table:'profiles'},loadSoon).on('postgres_changes',{event:'*',schema:'public',table:'waves'},loadSoon)
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},m=>{if(chatView?.room===m.new.room_id)openChat(chatView)})
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'dms'},m=>{const o=m.new.from_id===meId?m.new.to_id:m.new.from_id;if(chatView?.dm===o)openChat(chatView);else if(m.new.to_id===meId){const p=people.find(x=>x.id===m.new.from_id);toast('New message from '+(p?.name||'someone'))}})
+    .subscribe();
 })();
+
+/* ---------- chat ---------- */
+const ROOMS=[['city','All of Jamnagar'],['founders','Founders'],['creators','Creators'],['friends','Friends']];
+let chatView=null;
+async function openChat(v){
+  chatView=v||null;const el=$('#chatD');if(!el.classList.contains('open')){closeAll();el.classList.add('open')}
+  const body=$('#chatB'),form=$('#chatF');
+  if(!session){$('#chatT').textContent='Chat';form.hidden=true;body.innerHTML='<p class="smp">Sign in to join the conversation. Chat is only for signed-in members, and everyone uses their real Google account.</p><div class="foot"><button class="btn" data-signin>Sign in with Google</button></div>';return}
+  if(!chatView){
+    $('#chatT').textContent='Chat';form.hidden=true;
+    const conns=people.filter(p=>p.id!==meId&&connected(p.id));
+    body.innerHTML='<div class="sec">Rooms</div>'+ROOMS.map(([k,n])=>`<button class="it" data-room="${k}"><span class="av" style="background:var(--nv2)">#</span><span class="m"><b>${esc(n)}</b><span>Open room · be kind, keep it local</span></span></button>`).join('')
+      +'<div class="sec">Your connections</div>'+(conns.length?conns.map(p=>`<button class="it" data-dm="${esc(p.id)}">${avatar(p)}<span class="m"><b>${esc(p.name)}</b><span>${esc(p.role||'')}</span></span></button>`).join(''):'<p class="smp">When you and someone both wave, you can chat privately here.</p>');
+    return}
+  form.hidden=!myP();
+  const other=chatView.dm?people.find(p=>p.id===chatView.dm):null;
+  $('#chatT').textContent=chatView.room?(ROOMS.find(r=>r[0]===chatView.room)?.[1]||'Room'):(other?.name||'Chat');
+  let rows;
+  try{
+    rows=chatView.room?ok(await sb.from('messages').select('id,user_id,body,hidden,created_at').eq('room_id',chatView.room).order('created_at',{ascending:false}).limit(60))
+      :ok(await sb.from('dms').select('id,from_id,to_id,body,created_at').or(`and(from_id.eq.${meId},to_id.eq.${chatView.dm}),and(from_id.eq.${chatView.dm},to_id.eq.${meId})`).order('created_at',{ascending:false}).limit(60));
+  }catch(err){body.innerHTML='<p class="smp">Could not load messages.</p>';return}
+  const pm=Object.fromEntries(people.map(p=>[p.id,p]));
+  body.innerHTML='<button class="it" data-back style="min-height:40px">← All chats</button>'+(myP()?'':'<p class="smp">Become visible to post.</p>')+'<div class="msgs"></div>';
+  const box=body.querySelector('.msgs');
+  for(const m of rows.reverse()){
+    const uidm=m.user_id||m.from_id;if(blocks.includes(uidm))continue;const p=pm[uidm];const mine=uidm===meId;
+    const d=document.createElement('div');d.className='msg'+(mine?' me':'')+(m.hidden?' hid':'');
+    d.innerHTML=`<div class="mh"><b></b><span>${esc(new Date(m.created_at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}</span>${mine?'':`<button data-report="${chatView.room?'message':'dm'}:${m.id}" aria-label="Report message">Report</button>`}${isMod&&chatView.room&&!m.hidden?`<button data-hide="${m.id}">Hide</button>`:''}</div><p></p>`;
+    d.querySelector('b').textContent=mine?'You':(p?.name||'Member');d.querySelector('p').textContent=m.hidden?'(hidden by a moderator) '+m.body:m.body;box.appendChild(d);
+  }
+  if(!rows.length)box.innerHTML='<p class="smp">No messages yet. Say hello!</p>';
+  box.scrollTop=box.scrollHeight;
+}
+$('#chatF').addEventListener('submit',async e=>{
+  e.preventDefault();const inp=$('#chatI');const body=inp.value.trim();if(!body||!chatView)return;
+  try{ok(chatView.room?await sb.from('messages').insert({room_id:chatView.room,body}):await sb.from('dms').insert({to_id:chatView.dm,body}));inp.value='';openChat(chatView)}catch(err){toast(errMsg(err))}
+});
+$('#bChat').addEventListener('click',()=>{$('#chatD').classList.contains('open')?closeAll():openChat()});
 }
 </script>
 </body>
